@@ -111,15 +111,12 @@ EOF
 fi
 
 step "Checking the agents can write to $WORKSPACE"
-if in_crew sh -c 'f=/home/kirocrew/code/.kirocrew-write-test && touch "$f" && rm -f "$f"'; then
+if in_crew sh -c 'f=/home/kirocrew/code/.kirocrew-write-test && touch "$f" && rm -f "$f"' 2>/dev/null; then
   echo "ok"
 else
-  CUID=$(in_crew id -u) CGID=$(in_crew id -g)
-  warn "the container user (uid $CUID, gid $CGID) can't write to $WORKSPACE (owned by $(stat -c %u:%g "$WORKSPACE"))."
-  cat <<EOF
-Set containerUid = "$CUID"; containerGid = "$CGID"; in $MODULE and rebuild.
-(A plain chown would be reset by tmpfiles on the next boot.)
-EOF
+  warn "the container ($(in_crew id -u):$(in_crew id -g)) can't write to $WORKSPACE (owner $(stat -c %u:%g "$WORKSPACE"), mode $(stat -c %a "$WORKSPACE"))."
+  echo "The container should run as the folder's owner (user = ... in $MODULE). If it"
+  echo "doesn't, rebuild or restart it: systemctl restart $UNIT"
 fi
 
 step "kirocrew doctor"
