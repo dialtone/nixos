@@ -13,8 +13,9 @@ in
     #./dashy.nix
     #./dashboard.nix
     ./traefik.nix
-    ./hermes.nix
     ./pebblepot.nix
+    #./hermes.nix
+    ./kiro-crew.nix
   ];
   environment = {
     systemPackages = with pkgs; [

@@ -13,5 +13,5 @@
   age.secrets.mullvad_priv_key.file = ./wgMullvadPrivateKey.age;
 
   # Hermes agent environment (API keys, dashboard login, platform tokens)
-  age.secrets.hermesEnv.file = ./hermesEnv.age;
+  #age.secrets.hermesEnv.file = ./hermesEnv.age;
 }
