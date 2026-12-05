@@ -111,12 +111,21 @@ EOF
 fi
 
 step "Checking the agents can write to $WORKSPACE"
-if in_crew sh -c 'f=/home/kirocrew/code/.kirocrew-write-test && touch "$f" && rm -f "$f"' 2>/dev/null; then
+write_ok() { in_crew sh -c 'f=/home/kirocrew/code/.kirocrew-write-test && touch "$f" && rm -f "$f"' 2>/dev/null; }
+CUID=$(in_crew id -u) CGID=$(in_crew id -g)
+if ! write_ok; then
+  # On mergerfs the displayed owner can differ from the owner on the real disks;
+  # chown through the mount fixes the disks. (kirocrew-seed does this too on
+  # every start.)
+  echo "not writable; re-owning $WORKSPACE to $CUID:$CGID"
+  chown "$CUID:$CGID" "$WORKSPACE" || true
+fi
+if write_ok; then
   echo "ok"
 else
-  warn "the container ($(in_crew id -u):$(in_crew id -g)) can't write to $WORKSPACE (owner $(stat -c %u:%g "$WORKSPACE"), mode $(stat -c %a "$WORKSPACE"))."
-  echo "The container should run as the folder's owner (user = ... in $MODULE). If it"
-  echo "doesn't, rebuild or restart it: systemctl restart $UNIT"
+  warn "the container ($CUID:$CGID) can't write to $WORKSPACE (shows owner $(stat -c %u:%g "$WORKSPACE"), mode $(stat -c %a "$WORKSPACE"))."
+  echo "If it's a mergerfs/fuse mount, check the folder's owner on each underlying"
+  echo "branch (ls -ldn <branch>/$(basename "$WORKSPACE")) and that a branch has free space."
 fi
 
 step "kirocrew doctor"

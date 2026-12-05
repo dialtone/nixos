@@ -6,6 +6,7 @@ let
       Backups = { path = "/mnt/storage/Backups"; };
       Documents = { path = "/mnt/storage/Documents"; };
       Hermes = { path = "/mnt/storage/Hermes"; };
+      KiroCrew = { path = "/mnt/storage/KiroCrew"; };
       Media = { path = "/mnt/storage/Media"; };
       Misc = { path = "/mnt/mergerfs_slow/Misc";  };
       TimeMachine = { path = "/mnt/storage/TimeMachine"; "fruit:time machine" = "yes"; };

@@ -3,7 +3,7 @@ let
   # Repos the agents can work on, mounted at /home/kirocrew/code.
   # Agent commands can reach anything mounted into the container, so only put
   # code here that you're fine with the agents touching.
-  workspaceDir = "${vars.mainArray}/KiroCrew";
+  workspaceDir = "${vars.mainArray}/KiroCrew"; # Samba share, see samba.nix
 
   # Everything Kiro Crew keeps between runs (its home dir: ~/.kiro/crew state,
   # sessions, memory, skills, schedules, kiro-cli credentials) lives here on the
@@ -31,9 +31,11 @@ in
   # Seeding runs only while the dir is missing; it is never re-seeded. The
   # old volume is left in place as a backup (docker volume rm kirocrew-home).
   #
-  # It also makes sure the workspace folder exists, and that the data dir
-  # belongs to the `share` user (the image's files are owned by its own uid
-  # 1000), before every start.
+  # Before every start it also makes sure the workspace and the data dir belong
+  # to the `share` user. For the workspace this matters on the real disks: the
+  # mergerfs mount *displays* everything as share:share (uid=/gid= options), but
+  # writes are checked against the owner on the underlying branches, and chown
+  # through mergerfs is what changes those.
   systemd.services.kirocrew-seed = {
     description = "Prepare Kiro Crew data and workspace directories";
     after = [ "docker.service" ];
@@ -45,6 +47,7 @@ in
     script = ''
       set -euo pipefail
       install -d -m 0775 ${workspaceDir}
+      chown ${uid}:${gid} ${workspaceDir}
 
       if [ -e ${dataDir} ]; then
         # Re-own once if it was seeded or created as another user.
@@ -95,6 +98,16 @@ in
     # AppArmor enabled here, so apparmor=unconfined isn't needed.
     extraOptions = [
       "--security-opt=seccomp=${./kiro-crew/seccomp.json}"
+      # Kiro Crew can't put each agent in its own cgroup inside Docker (no
+      # systemd-run), so its per-agent fork-bomb / memory ceilings are off and it
+      # logs a SECURITY warning. Upstream's advice is an external container
+      # limit instead; these cap the whole crew. Values are a judgment call:
+      # upstream suggests a 10 GB+ host for Crew. Keep --memory above
+      # agent.resource_critical_gb (2 GB default) or Crew reports "critical".
+      "--memory=12g"
+      "--memory-swap=12g"
+      "--cpus=4"
+      "--pids-limit=4096"
     ];
     # Optional: instead of interactive `kiro-cli login`, put KIRO_API_KEY=... in an
     # agenix secret and uncomment (also add it to secrets/default.nix + secrets.nix).
