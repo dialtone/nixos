@@ -11,13 +11,19 @@ let
   dataDir = "${vars.serviceConfigRoot}/kirocrew";
 
   image = "ghcr.io/kirodotdev/kirocrew:stable";
+
+  # User the image runs as (check with: docker exec kirocrew id).
+  containerUid = "1000";
+  containerGid = "1000";
   docker = "${config.virtualisation.docker.package}/bin/docker";
 in
 {
   virtualisation.docker.enable = true;
   virtualisation.oci-containers.backend = "docker";
 
-  systemd.tmpfiles.rules = [ "d ${workspaceDir} 0775 share share - -" ];
+  # The image runs Kiro Crew as uid/gid 1000 whatever host it's on, so the
+  # workspace is owned by those numbers, not by a host user name.
+  systemd.tmpfiles.rules = [ "d ${workspaceDir} 0775 ${containerUid} ${containerGid} - -" ];
 
   # A bind mount starts empty (unlike a named volume, which Docker fills from the
   # image), so seed ${dataDir} once before the first start:
@@ -55,11 +61,11 @@ in
   };
 
   # Kiro Crew gateway. The Kiro Crew desktop app on the Mac connects to it through
-  # an SSH tunnel:  ssh -fN -L 5476:localhost:5476 dialtone@dabass
+  # an SSH tunnel:  ssh -fN -L 5476:localhost:5476 <user>@<host>
   # Kept on loopback on purpose (not routed through traefik): upstream says not to
   # expose the gateway on the LAN.
   #
-  # First run, on dabass:
+  # First run, on the host (or just run scripts/setup-kirocrew.sh):
   #   docker exec -it kirocrew kiro-cli login   # creds persist in dataDir
   #   docker exec -it kirocrew kirocrew doctor
   #   docker exec -it kirocrew kirocrew token   # sign-in link for the dashboard/app
@@ -70,6 +76,13 @@ in
       "${workspaceDir}:/home/kirocrew/code"
     ];
     ports = [ "127.0.0.1:5476:5476" ];
+    # Kiro Crew runs agent commands in a user-namespace sandbox (unshare +
+    # mount). Docker's default seccomp profile blocks that, so use upstream's
+    # profile: Docker's default plus unconditional unshare/clone/mount/umount2.
+    # Copied from kirodotdev/KiroCrew docker/seccomp/kirocrew-seccomp.json.
+    # (Much narrower than seccomp=unconfined or --privileged.) NixOS has no
+    # AppArmor enabled here, so apparmor=unconfined isn't needed.
+    extraOptions = [ "--security-opt=seccomp=${./kiro-crew/seccomp.json}" ];
     # Optional: instead of interactive `kiro-cli login`, put KIRO_API_KEY=... in an
     # agenix secret and uncomment (also add it to secrets/default.nix + secrets.nix).
     # environmentFiles = [ config.age.secrets.kiroCrewEnv.path ];

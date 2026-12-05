@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Setup (and re-check) for the Kiro Crew gateway on dabass.
+# Setup (and re-check) for the Kiro Crew gateway on a NixOS host.
 #
-# Run on dabass as root, from this repo, after pulling the commit that adds
+# Run on the NixOS host as root, from this repo, after pulling the commit that adds
 # modules/homelab/kiro-crew.nix (and disables hermes.nix):
 #
 #   ./scripts/setup-kirocrew.sh              # rebuild + check everything
@@ -47,7 +47,8 @@ show_logs() {
   docker logs --tail 30 "$CONTAINER" 2>&1 || true
 }
 
-[[ $(hostname) == dabass ]] || die "run this on dabass"
+HOST=${FLAKE_HOST:-$(hostname)} # nixosConfigurations.<name> to build; override with FLAKE_HOST=
+SSH_TARGET="${SUDO_USER:-$USER}@$(hostname)"
 [[ $EUID -eq 0 ]] || die "run this as root (sudo $0)"
 for cmd in nixos-rebuild git curl systemctl; do
   command -v "$cmd" >/dev/null || die "missing $cmd"
@@ -56,12 +57,14 @@ done
 
 if ((REBUILD)); then
   # Flakes only see files tracked by git.
-  if ! git ls-files --error-unmatch "$MODULE" >/dev/null 2>&1; then
-    step "Tracking $MODULE in git"
-    git add "$MODULE"
-  fi
+  for f in "$MODULE" modules/homelab/kiro-crew/seccomp.json; do
+    if [[ -f $f ]] && ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+      step "Tracking $f in git"
+      git add "$f"
+    fi
+  done
   step "Rebuilding NixOS (no-op if nothing changed)"
-  nixos-rebuild switch --flake ".#dabass"
+  nixos-rebuild switch --flake ".#$HOST"
 fi
 
 command -v docker >/dev/null || die "docker not found; did the rebuild run?"
@@ -112,11 +115,10 @@ if in_crew sh -c 'f=/home/kirocrew/code/.kirocrew-write-test && touch "$f" && rm
   echo "ok"
 else
   CUID=$(in_crew id -u) CGID=$(in_crew id -g)
-  warn "the container user (uid $CUID, gid $CGID) can't write to $WORKSPACE."
+  warn "the container user (uid $CUID, gid $CGID) can't write to $WORKSPACE (owned by $(stat -c %u:%g "$WORKSPACE"))."
   cat <<EOF
-Fix it in $MODULE by changing the tmpfiles rule owner, e.g.
-  systemd.tmpfiles.rules = [ "d \${workspaceDir} 0775 $CUID $CGID - -" ];
-then rebuild. (A plain chown would be reset by tmpfiles on the next boot.)
+Set containerUid = "$CUID"; containerGid = "$CGID"; in $MODULE and rebuild.
+(A plain chown would be reset by tmpfiles on the next boot.)
 EOF
 fi
 
@@ -139,10 +141,10 @@ Done. On the Mac:
      "Run a local gateway", then quit the app.
   2. Open the tunnel (or tick "Keep an SSH tunnel to this crew open" in the
      app's Add/Edit Remote Crew):
-       ssh -fN -L $PORT:localhost:$PORT dialtone@dabass
+       ssh -fN -L $PORT:localhost:$PORT $SSH_TARGET
        curl -s http://localhost:$PORT/api/health   # expect {"ok": true, ...}
   3. Reopen the app. If it asks to sign in, open the link printed above, or get
-     a fresh one:  ssh dialtone@dabass sudo docker exec $CONTAINER kirocrew token
+     a fresh one:  ssh $SSH_TARGET sudo docker exec $CONTAINER kirocrew token
   4. Put repos for the agents in $WORKSPACE (~/code inside the container).
 
 Crew state (sessions, memory, skills, schedules, kiro-cli login) lives on the
