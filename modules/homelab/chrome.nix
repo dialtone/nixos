@@ -2,8 +2,8 @@
 let
   # Official Google Chrome in Docker with a web-based remote desktop
   # (Kasm Workspaces image, KasmVNC): open https://dabass:6901 in any browser
-  # on the LAN and log in as `kasm_user`. No VNC client needed; audio is
-  # streamed too.
+  # on the LAN (or over WireGuard) and log in as `kasm_user`. No VNC client
+  # needed; audio is streamed too.
   #
   # Official Chrome rather than Chromium because it ships the Widevine DRM
   # module, which YouTube TV, Netflix and similar services require.
@@ -71,15 +71,27 @@ in
 
   # Docker publishes ports through its own iptables chains, ahead of the NixOS
   # firewall, so networking.firewall.allowedTCPPorts doesn't control them.
-  # Restrict the published port in DOCKER-USER instead: LAN only. (After DNAT
-  # the destination port is the container's 6901; conntrack matches the port
-  # the client originally connected to.)
+  # Filter the published port in DOCKER-USER instead (conntrack matches the
+  # port the client originally connected to, before Docker's DNAT):
+  #  - private source addresses only: the LAN plus WireGuard clients, whose
+  #    tunnel addresses are private ranges too (same list as traefik's
+  #    local-ip-whitelist);
+  #  - nothing arriving over wg0, the Mullvad tunnel, whose 10.x addresses
+  #    would otherwise pass the private-range check.
   networking.firewall.extraCommands = ''
+    iptables -N CHROME-WEB 2>/dev/null || iptables -F CHROME-WEB
+    iptables -A CHROME-WEB -i wg0 -j DROP
+    iptables -A CHROME-WEB -s 10.0.0.0/8 -j RETURN
+    iptables -A CHROME-WEB -s 172.16.0.0/12 -j RETURN
+    iptables -A CHROME-WEB -s 192.168.0.0/16 -j RETURN
+    iptables -A CHROME-WEB -j DROP
     iptables -N DOCKER-USER 2>/dev/null || true
-    iptables -D DOCKER-USER -p tcp -m conntrack --ctorigdstport ${toString port} ! -s ${vars.lanNetwork} -j DROP 2>/dev/null || true
-    iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport ${toString port} ! -s ${vars.lanNetwork} -j DROP
+    iptables -D DOCKER-USER -p tcp -m conntrack --ctorigdstport ${toString port} -j CHROME-WEB 2>/dev/null || true
+    iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport ${toString port} -j CHROME-WEB
   '';
   networking.firewall.extraStopCommands = ''
-    iptables -D DOCKER-USER -p tcp -m conntrack --ctorigdstport ${toString port} ! -s ${vars.lanNetwork} -j DROP 2>/dev/null || true
+    iptables -D DOCKER-USER -p tcp -m conntrack --ctorigdstport ${toString port} -j CHROME-WEB 2>/dev/null || true
+    iptables -F CHROME-WEB 2>/dev/null || true
+    iptables -X CHROME-WEB 2>/dev/null || true
   '';
 }
