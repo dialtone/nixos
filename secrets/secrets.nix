@@ -8,5 +8,6 @@ in
 	"wgPrivateKey.age".publicKeys = allKeys;
 	"wgMullvadPrivateKey.age".publicKeys = allKeys;
 	"hermesEnv.age".publicKeys = allKeys;
+	"chromeEnv.age".publicKeys = allKeys;
 
 }

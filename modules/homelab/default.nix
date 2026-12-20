@@ -16,6 +16,7 @@ in
     ./pebblepot.nix
     #./hermes.nix
     ./kiro-crew.nix
+    ./chrome.nix
   ];
   environment = {
     systemPackages = with pkgs; [
